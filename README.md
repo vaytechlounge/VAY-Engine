@@ -118,6 +118,10 @@ These milestones describe the proposed order of work. Dates and scope may change
 
 Start with a [good first issue](https://github.com/vaytechlounge/VAY-Engine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [review the viewport](https://github.com/vaytechlounge/VAY-Engine/pull/6). Target `experimental/3d-viewport` for 3D changes. See the [contribution guide](CONTRIBUTING.md) for local checks.
 
-Thanks to [@ansh1325](https://github.com/orgs/community/discussions/216564#discussioncomment-20796290) for the rendering advice, [@AbuSufian777](https://github.com/orgs/community/discussions/216564#discussioncomment-20798689) for the display scaling guidance and [@rashed4t4y](https://github.com/vaytechlounge/VAY-Engine/pull/7) for the camera controls, testing and glTF test idea.
+## Contributors
+
+**[Rashed (@rashed4t4y)](https://github.com/rashed4t4y)** helped build the 3D preview, from [camera controls](https://github.com/vaytechlounge/VAY-Engine/pull/7) and [independent edits to shared mesh instances](https://github.com/vaytechlounge/VAY-Engine/pull/9) to [nested transforms](https://github.com/vaytechlounge/VAY-Engine/pull/10) and [opening local GLB files](https://github.com/vaytechlounge/VAY-Engine/pull/11). His tests and walkthroughs show how to verify that a failed import leaves your edits, selection and Undo history intact.
+
+Thanks to [@ansh1325](https://github.com/orgs/community/discussions/216564#discussioncomment-20796290) for the rendering advice and [@AbuSufian777](https://github.com/orgs/community/discussions/216564#discussioncomment-20798689) for the display scaling guidance.
 
 Commercial VAY Studios games remain separate from the engine.
