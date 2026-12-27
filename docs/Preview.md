@@ -72,6 +72,18 @@ The preview reads the default scene (or the first scene) from a static GLB 2.0 f
 
 For the CPU renderer, keep files within 8 MiB, JSON within 1 MiB, hierarchies within 512 nodes and 32 levels, and geometry within 98,304 source vertices and 32,768 triangles including instances. The bounding box must fit a sphere of radius 25 centered on the box, within 10,000 units per axis.
 
+## Copper Hop
+
+[Ohi suggested moving the finish pad and replaying the same jump](https://github.com/vaytechlounge/VAY-Engine/discussions/1#discussioncomment-20809459). This small offline course uses one ball, fixed boxes and a striped mint pad. It leaves the current scene and its history alone.
+
+1. Open **3D Preview → Playground**. Click **Play**. Use WASD or the arrow keys to roll right until you line up with the pad. Move forward and tap **Space** to clear the lavender wall. Land on the stripes to stop the timer.
+2. Click **Edit goal**. Move the pad left by clicking open ground in the far right corner, or set **X** to 1.55 and **Z** to −2.00 with the sliders. The ball returns to the start. Click **Play** again. The old location should no longer finish the course.
+3. Try **Restart**. Your new goal should stay put. **Edit goal → Reset goal** puts it back at X = 2.65 and Z = −1.90.
+4. Pause and adjust the sun. The floor shadows should change while the ball stays still. **Reset view** restores the starting camera. Switch away from the window during play and check that the game pauses.
+5. Choose **Back to scene**. Check that the same object is selected and you can still undo your last edit. Leaving the playground discards the course changes.
+
+Run `cargo test --locked playground` for the movement, goal, lighting and timing checks. Physics advances at 120 fixed steps per simulated second. The course uses simple projected floor shadows and a contact marker beneath the ball. It has no external assets or network service.
+
 ## Report results or contribute
 
 Comment on the [preview test issue](https://github.com/vaytechlounge/VAY-Engine/issues?q=is%3Aissue+3D+preview) with OS, GPU, driver, display scaling, steps tried and what happened. Passing results help too. Crop private information out of screenshots. Follow SECURITY.md for sensitive reports.

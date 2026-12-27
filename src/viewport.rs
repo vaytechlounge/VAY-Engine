@@ -3,13 +3,11 @@
 mod instances;
 #[path = "open_glb.rs"]
 mod open_glb;
+#[path = "playground.rs"]
+mod playground;
 #[path = "preview_edits.rs"]
 mod preview_edits;
-use eframe::{
-    egui,
-    egui_wgpu::RenderState,
-    wgpu::{self, util::DeviceExt},
-};
+use eframe::{egui, egui_wgpu::RenderState, wgpu};
 use glam::{Mat4, Quat, Vec3};
 use preview_edits::{History, Sample};
 use std::f32::consts::{PI, TAU};
@@ -279,12 +277,15 @@ impl Scene {
         best
     }
     fn vertices(&self, m: Mat4) -> Vec<[f32; 7]> {
+        self.lit_vertices(m, Vec3::new(-0.4, 0.85, 0.34), 0.45)
+    }
+    fn lit_vertices(&self, m: Mat4, sun: Vec3, ambient: f32) -> Vec<[f32; 7]> {
         let mut data = Vec::new();
         for (i, o) in self.objects.iter().enumerate() {
             for [a, b, c] in o.triangles() {
                 let normal = (b - a).cross(c - a).normalize_or_zero();
-                let light = normal.dot(Vec3::new(-0.4, 0.85, 0.34)).max(0.);
-                let color = o.color * (0.45 + 0.55 * light)
+                let light = normal.dot(sun).max(0.);
+                let color = o.color * (ambient + (1. - ambient) * light)
                     + Vec3::splat(if i == self.selected { 0.09 } else { 0. });
                 for p in [a, b, c] {
                     let v = m * p.extend(1.);
@@ -301,6 +302,7 @@ struct Targets {
     size: [u32; 2],
     color: wgpu::Texture,
     depth: wgpu::TextureView,
+    vertices: Option<wgpu::Buffer>,
 }
 impl Targets {
     fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
@@ -329,21 +331,39 @@ impl Targets {
         );
         let depth =
             texture(DEPTH, TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
-        Self { size, color, depth }
+        Self {
+            size,
+            color,
+            depth,
+            vertices: None,
+        }
     }
     fn draw(
-        &self,
+        &mut self,
         d: &wgpu::Device,
         q: &wgpu::Queue,
         pipeline: &wgpu::RenderPipeline,
         data: &[[f32; 7]],
     ) {
         use wgpu::*;
-        let buf = d.create_buffer_init(&util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(data),
-            usage: BufferUsages::VERTEX,
+        let bytes = bytemuck::cast_slice(data);
+        let required = bytes.len() as u64;
+        if self
+            .vertices
+            .as_ref()
+            .is_some_and(|buf| buf.size() < required)
+        {
+            self.vertices = None;
+        }
+        let buf = self.vertices.get_or_insert_with(|| {
+            d.create_buffer(&BufferDescriptor {
+                label: Some("VAY preview vertices"),
+                size: required.max(4).next_power_of_two(),
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
+        q.write_buffer(buf, 0, bytes);
         let mut encoder = d.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -432,6 +452,7 @@ pub struct Preview {
     inactive: Vec<Scene>,
     status: String,
     files: open_glb::Files,
+    game: Option<playground::Playground>,
     gpu: Option<(wgpu::RenderPipeline, Targets, egui::TextureId)>,
 }
 impl Preview {
@@ -458,6 +479,22 @@ impl Preview {
                 ui.selectable_value(&mut self.active, true, "3D Preview");
                 if self.active {
                     ui.separator();
+                    if ui
+                        .selectable_label(self.game.is_some(), "Playground")
+                        .clicked()
+                    {
+                        self.game = if self.game.is_some() {
+                            None
+                        } else {
+                            Some(Default::default())
+                        };
+                    }
+                    if self.game.is_some() {
+                        if ui.button("Back to scene").clicked() {
+                            self.game = None;
+                        }
+                        return;
+                    }
                     let mut next = self.scene.sample;
                     ui.selectable_value(&mut next, Sample::Primitives, "Primitives");
                     ui.selectable_value(&mut next, Sample::Instances, "glTF instances");
@@ -497,10 +534,16 @@ impl Preview {
             });
         });
         if !self.active {
+            self.game = None;
             if let Some((_, _, id)) = self.gpu.take() {
                 rs.renderer.write().free_texture(&id);
             }
             return false;
+        }
+        if let Some(game) = &mut self.game {
+            game.panel(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| self.viewport(ui, rs, false));
+            return true;
         }
         let original = self.files.current.as_ref().map(|f| &f.original);
         let s = &mut self.scene;
@@ -626,7 +669,16 @@ impl Preview {
         let factor =
             (d.limits().max_texture_dimension_2d.min(4096) as f32 / pixels.max_elem()).min(1.);
         let size = [pixels.x, pixels.y].map(|v| (v * factor).round().max(1.) as u32);
-        let s = &mut self.scene;
+        if response.clicked() {
+            if let (Some(game), Some(point)) = (&mut self.game, response.interact_pointer_pos()) {
+                game.place_at(rect, point);
+            }
+        }
+        let lighting = self.game.as_ref().map(|game| (game.sun(), game.ambient));
+        let s = self
+            .game
+            .as_mut()
+            .map_or(&mut self.scene, |game| &mut game.scene);
         let camera = &mut s.camera;
         if frame_selected {
             camera.frame(&s.objects[s.selected], rect.aspect_ratio());
@@ -647,7 +699,7 @@ impl Preview {
             .clamp(1., OrbitCamera::MAX_DISTANCE);
         }
         let m = camera.viewport_matrix(rect);
-        if response.clicked() {
+        if lighting.is_none() && response.clicked() {
             if let Some(p) = response.interact_pointer_pos() {
                 if let Some(i) = s.pick_at(m, rect, p) {
                     s.selected = i;
@@ -672,7 +724,11 @@ impl Preview {
                 *id,
             );
         }
-        target.draw(d, &rs.queue, pipe, &s.vertices(m));
+        let vertices = match lighting {
+            Some((sun, ambient)) => s.lit_vertices(m, sun, ambient),
+            None => s.vertices(m),
+        };
+        target.draw(d, &rs.queue, pipe, &vertices);
         ui.painter().image(
             *id,
             rect,
@@ -848,7 +904,7 @@ mod tests {
             ),
         ] {
             let size = [width, 480];
-            let target = Targets::new(&d, size);
+            let mut target = Targets::new(&d, size);
             let m = s.camera.matrix(width as f32 / 480.);
             if expected == Some("Teal") {
                 let index = s.pick(m, 0., 0.).unwrap();
