@@ -1,6 +1,16 @@
 use super::*;
 use std::path::PathBuf;
 
+fn launcher_empty_message(is_empty: bool, matches: usize) -> Option<&'static str> {
+    if is_empty {
+        Some("No saved snapshots in projects/")
+    } else if matches == 0 {
+        Some("No projects match your search")
+    } else {
+        None
+    }
+}
+
 impl DropLab {
     pub fn launcher(&mut self, ctx: &egui::Context) {
         let mut choice = None;
@@ -239,8 +249,14 @@ impl DropLab {
                             open = Some(path.clone());
                         }
                     }
-                    if count == 0 {
-                        ui.weak("No matching snapshots in projects/");
+                    if let Some(message) =
+                        launcher_empty_message(self.workspace.entries.is_empty(), count)
+                    {
+                        ui.weak(message);
+                        if !self.workspace.entries.is_empty() && ui.button("Clear search").clicked()
+                        {
+                            self.workspace.filter.clear();
+                        }
                     }
                     if let Some(p) = open {
                         match project::Project::read(&p) {
@@ -267,4 +283,103 @@ fn launcher_renders_without_opening_a_game() {
     assert!(ctx.tessellate(out.shapes,out.pixels_per_point).iter().any(|p|matches!(&p.primitive,egui::epaint::Primitive::Mesh(m) if m.texture_id==id&&!m.indices.is_empty())));
     app.switch_project(project::Project::sample());
     assert!(!app.workspace.start);
+}
+
+#[test]
+fn launcher_distinguishes_empty_workspace_from_no_matches() {
+    assert_eq!(
+        launcher_empty_message(true, 0),
+        Some("No saved snapshots in projects/")
+    );
+    assert_eq!(
+        launcher_empty_message(false, 0),
+        Some("No projects match your search")
+    );
+    assert_eq!(launcher_empty_message(false, 1), None);
+}
+
+#[test]
+fn launcher_search_empty_state_is_rendered_and_clearable_in_a_small_window() {
+    fn find_text(shape: &egui::epaint::Shape, text: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::epaint::Shape::Text(label) if label.galley.job.text == text => {
+                Some(label.pos + label.galley.size() * 0.5)
+            }
+            egui::epaint::Shape::Vec(shapes) => {
+                shapes.iter().find_map(|shape| find_text(shape, text))
+            }
+            _ => None,
+        }
+    }
+
+    fn render(
+        ctx: &egui::Context,
+        app: &mut DropLab,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800., 600.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.launcher(ctx),
+        )
+    }
+
+    fn text_position(out: &egui::FullOutput, text: &str) -> Option<egui::Pos2> {
+        out.shapes.iter().find_map(|clipped| {
+            find_text(&clipped.shape, text).filter(|pos| clipped.clip_rect.contains(*pos))
+        })
+    }
+
+    let ctx = egui::Context::default();
+    let mut app = DropLab::with_audio(None);
+    app.workspace.entries.clear();
+    app.workspace.filter.clear();
+    let empty = render(&ctx, &mut app, vec![]);
+    assert!(text_position(&empty, "No saved snapshots in projects/").is_some());
+    assert!(text_position(&empty, "Clear search").is_none());
+
+    app.workspace.entries = vec![PathBuf::from("Launcher Fixture.json")];
+    app.workspace.filter = "fixture".into();
+    let matching = render(&ctx, &mut app, vec![]);
+    assert!(text_position(&matching, "Launcher Fixture").is_some());
+    assert!(text_position(&matching, "No projects match your search").is_none());
+
+    app.workspace.filter = "missing".into();
+    let unmatched = render(&ctx, &mut app, vec![]);
+    assert!(text_position(&unmatched, "No projects match your search").is_some());
+    let clear = text_position(&unmatched, "Clear search").expect("clear-search button visible");
+
+    render(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(clear),
+            egui::Event::PointerButton {
+                pos: clear,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    render(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerButton {
+            pos: clear,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(app.workspace.filter.is_empty());
+    let cleared = render(&ctx, &mut app, vec![]);
+    assert!(text_position(&cleared, "No projects match your search").is_none());
+    assert!(text_position(&cleared, "Launcher Fixture").is_some());
 }
