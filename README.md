@@ -89,6 +89,14 @@ The engine and original examples use the [MIT license](LICENSE). See [VAY brandi
 
 New to Rust? Try a tutorial, reproduce an editor issue or show us your first level in [Discussions](https://github.com/vaytechlounge/VAY-Engine/discussions).
 
+### Crediting VAY Engine
+
+If you publish a game or project made with VAY Engine, please include this line in your credits, About screen or README so others can find the source and examples.
+
+> Made with VAY Engine by VAY Studios · [github.com/vaytechlounge/VAY-Engine](https://github.com/vaytechlounge/VAY-Engine)
+
+This public credit and link are optional. When distributing copies or substantial portions of the engine, including an exported player that contains engine code, include the copyright and permission notices from [LICENSE](LICENSE). A public credit alone does not satisfy that requirement.
+
 ## Architecture
 
 - [Scene sequencing](src/builder/sequence.rs) maintains the ordered campaign while editing one active scene. [Recovery](src/recovery.rs) commits changed snapshots using same-directory renames.
@@ -119,6 +127,8 @@ These milestones describe the proposed order of work. Dates and scope may change
 Start with a [good first issue](https://github.com/vaytechlounge/VAY-Engine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [review the viewport](https://github.com/vaytechlounge/VAY-Engine/pull/6). Target `experimental/3d-viewport` for 3D changes. See the [contribution guide](CONTRIBUTING.md) for local checks.
 
 ## Contributors
+
+[Abdur Rahman Ohi (@ohi07)](https://github.com/ohi07) started VAY Engine and maintains it with the help of the [project’s contributors](https://github.com/vaytechlounge/VAY-Engine/graphs/contributors).
 
 **[Rashed (@rashed4t4y)](https://github.com/rashed4t4y)** helped build the 3D preview, from [camera controls](https://github.com/vaytechlounge/VAY-Engine/pull/7) and [independent edits to shared mesh instances](https://github.com/vaytechlounge/VAY-Engine/pull/9) to [nested transforms](https://github.com/vaytechlounge/VAY-Engine/pull/10) and [opening local GLB files](https://github.com/vaytechlounge/VAY-Engine/pull/11). His tests and walkthroughs show how to verify that a failed import leaves your edits, selection and Undo history intact.
 
