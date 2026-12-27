@@ -14,6 +14,8 @@ pub(super) enum Sample {
     Primitives,
     Instances,
     Nested,
+    #[serde(skip)]
+    File,
 }
 
 impl Sample {
@@ -22,15 +24,18 @@ impl Sample {
             Self::Primitives => Scene::default(),
             Self::Instances => {
                 super::instances::load(self, include_bytes!("../docs/instances.glb"))
+                    .expect("valid bundled instances")
             }
-            Self::Nested => super::instances::load(self, include_bytes!("../docs/nested.glb")),
+            Self::Nested => super::instances::load(self, include_bytes!("../docs/nested.glb"))
+                .expect("valid bundled nested scene"),
+            Self::File => unreachable!("the file slot always has a loaded scene"),
         }
     }
 
     pub(super) fn camera(self) -> OrbitCamera {
         match self {
             Self::Primitives => OrbitCamera::default(),
-            Self::Instances | Self::Nested => OrbitCamera {
+            Self::Instances | Self::Nested | Self::File => OrbitCamera {
                 yaw: 0.,
                 pitch: 0.12,
                 distance: 6.,
@@ -39,12 +44,13 @@ impl Sample {
         }
     }
 
-    pub(super) fn path(self) -> &'static Path {
-        Path::new(match self {
+    pub(super) fn path(self) -> Option<&'static Path> {
+        Some(Path::new(match self {
             Self::Primitives => ".vay-preview/primitives.json",
             Self::Instances => ".vay-preview/instances.json",
             Self::Nested => ".vay-preview/nested.json",
-        })
+            Self::File => return None,
+        }))
     }
 }
 
@@ -73,7 +79,7 @@ impl Object {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct History {
     undo: VecDeque<Transform>,
     redo: Vec<Transform>,

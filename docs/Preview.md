@@ -56,7 +56,21 @@ Choose **3D Preview → Nested**. In [nested.glb](nested.glb), Copper sits under
 
 Switch between the three samples, then return to **Nested**. Check that its camera, selection and edits persist. Save, reset and reopen to check the local transforms against the original parents.
 
-Both glTF examples use bundled static assets. External file import, materials, animation, 3D physics and 3D game export are outside this preview. Run `cargo run --locked -- --self-test` for a headless pick, frame, move and undo check. Run `cargo test --locked nested_` for the hierarchy regressions.
+Run `cargo run --locked -- --self-test` for a headless pick, frame, move and undo check. Run `cargo test --locked nested_` for the hierarchy regressions.
+
+## Open a local GLB
+
+[Abdur Rahman Ohi suggested comparing a file on disk with the bundled scene](https://github.com/vaytechlounge/VAY-Engine/pull/10#issuecomment-8129505732). Try it from a source build with a trusted file.
+
+1. Choose **3D Preview**. Drop [nested.glb](nested.glb) onto the window or click **Open GLB**, enter the path and click **Load**. The **File** tab has its own camera and edits. Switch to **Nested** and back to **File**. Picking the center and framing Copper should match.
+2. Reset the camera, move Copper from X = 0.25 to 2.50 in one drag and click Teal. Try opening a truncated **copy** of the file. Leave the original alone. The inspector should [explain the error](glb-error.png). Check the view and selection stay in place.
+3. Click **Undo** once. [Copper should return while Teal stays selected](glb-undo.png). Try **Redo**. Open a valid second file and choose **Cancel** to keep the edits, or **Replace** to start fresh.
+
+File edits last for this session. **Reset scene and camera** uses the original in-memory copy. Opening a model never writes to the source or to a built-in snapshot. Run `cargo test --locked disk_glb` to repeat the comparisons and truncated-file checks without a window.
+
+The preview reads the default scene (or the first scene) from a static GLB 2.0 file with one embedded buffer. Use triangle lists on leaf nodes with float XYZ positions and optional unsigned indices. Meshes can share geometry. Local positions must fit ±20 and each scale must be between 0.05 and 10. The editor uses its own tints. It does not load textures or follow external buffer links. Skins, animation, morph targets, sparse geometry and required extensions are unsupported.
+
+For the CPU renderer, keep files within 8 MiB, JSON within 1 MiB, hierarchies within 512 nodes and 32 levels, and geometry within 98,304 source vertices and 32,768 triangles including instances. The bounding box must fit a sphere of radius 25 centered on the box, within 10,000 units per axis.
 
 ## Report results or contribute
 

@@ -1,6 +1,8 @@
 //! 3D preview. Its samples and snapshots are independent of the 2D workspace.
 #[path = "instances.rs"]
 mod instances;
+#[path = "open_glb.rs"]
+mod open_glb;
 #[path = "preview_edits.rs"]
 mod preview_edits;
 use eframe::{
@@ -54,12 +56,14 @@ fn check_overlap(mut s: Scene) -> Result<(), &'static str> {
     Ok(())
 }
 
+#[derive(Clone)]
 enum Shape {
     Cube,
     Sphere,
     Plane,
     Mesh(std::sync::Arc<[Triangle]>),
 }
+#[derive(Clone)]
 struct Object {
     id: usize,
     name: String,
@@ -125,6 +129,7 @@ impl Object {
         tris
     }
 }
+#[derive(Clone)]
 struct Scene {
     sample: Sample,
     history: History,
@@ -133,7 +138,7 @@ struct Scene {
     camera: OrbitCamera,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct OrbitCamera {
     target: Vec3,
     yaw: f32,
@@ -426,6 +431,7 @@ pub struct Preview {
     scene: Scene,
     inactive: Vec<Scene>,
     status: String,
+    files: open_glb::Files,
     gpu: Option<(wgpu::RenderPipeline, Targets, egui::TextureId)>,
 }
 impl Preview {
@@ -435,7 +441,7 @@ impl Preview {
         }
         if let Some(scene) = self.inactive.iter_mut().find(|s| s.sample == next) {
             std::mem::swap(&mut self.scene, scene);
-        } else {
+        } else if next != Sample::File {
             self.inactive
                 .push(std::mem::replace(&mut self.scene, next.scene()));
         }
@@ -456,32 +462,36 @@ impl Preview {
                     ui.selectable_value(&mut next, Sample::Primitives, "Primitives");
                     ui.selectable_value(&mut next, Sample::Instances, "glTF instances");
                     ui.selectable_value(&mut next, Sample::Nested, "Nested");
+                    if self.files.current.is_some() {
+                        ui.selectable_value(&mut next, Sample::File, "File");
+                    }
                     self.switch_sample(next);
                     ui.separator();
-                    let s = &mut self.scene;
-                    let path = s.sample.path();
-                    if ui
-                        .button("Save")
-                        .on_hover_text(format!("Replace {}", path.display()))
-                        .clicked()
-                    {
-                        self.status = match s.save(path) {
-                            Ok(()) => format!("Saved {}", path.display()),
-                            Err(e) => format!("Save failed: {e}"),
-                        };
-                    }
-                    if ui
-                        .button("Reopen")
-                        .on_hover_text("Replace this preview with its saved transforms")
-                        .clicked()
-                    {
-                        self.status = match s.reopen(path) {
-                            Ok(()) => "Reopened".into(),
-                            Err(e) => format!("Reopen failed: {e}"),
-                        };
-                    }
-                    if !self.status.is_empty() {
-                        ui.small(&self.status);
+                    self.file_ui(ui);
+                    if let Some(path) = self.scene.sample.path() {
+                        let s = &mut self.scene;
+                        if ui
+                            .button("Save")
+                            .on_hover_text(format!("Replace {}", path.display()))
+                            .clicked()
+                        {
+                            self.status = match s.save(path) {
+                                Ok(()) => format!("Saved {}", path.display()),
+                                Err(e) => format!("Save failed: {e}"),
+                            };
+                        }
+                        if ui
+                            .button("Reopen")
+                            .on_hover_text("Replace this preview with its saved transforms")
+                            .clicked()
+                        {
+                            self.status = match s.reopen(path) {
+                                Ok(()) => "Reopened".into(),
+                                Err(e) => format!("Reopen failed: {e}"),
+                            };
+                        }
+                    } else {
+                        self.file_label(ui);
                     }
                 }
             });
@@ -492,6 +502,7 @@ impl Preview {
             }
             return false;
         }
+        let original = self.files.current.as_ref().map(|f| &f.original);
         let s = &mut self.scene;
         let mut frame_selected = false;
         egui::SidePanel::left("preview inspector")
@@ -519,11 +530,32 @@ impl Preview {
                             self.status.clear();
                         }
                     });
-                    ui.horizontal_wrapped(|ui| {
-                        for (i, o) in s.objects.iter().enumerate() {
-                            ui.selectable_value(&mut s.selected, i, &o.name);
+                    if !self.status.is_empty() {
+                        if self.status.contains("failed:") {
+                            ui.colored_label(egui::Color32::LIGHT_RED, &self.status);
+                        } else {
+                            ui.label(&self.status);
                         }
-                    });
+                    }
+                    if s.objects.len() > 6 {
+                        egui::ComboBox::from_id_salt("Object")
+                            .selected_text(&s.objects[s.selected].name)
+                            .show_ui(ui, |ui| {
+                                for (i, o) in s.objects.iter().enumerate() {
+                                    ui.selectable_value(
+                                        &mut s.selected,
+                                        i,
+                                        format!("#{}  {}", o.id, o.name),
+                                    );
+                                }
+                            });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, o) in s.objects.iter().enumerate() {
+                                ui.selectable_value(&mut s.selected, i, &o.name);
+                            }
+                        });
+                    }
                     ui.separator();
                     let o = &mut s.objects[s.selected];
                     if s.sample != Sample::Primitives {
@@ -563,11 +595,18 @@ impl Preview {
                     ui.horizontal_wrapped(|ui| {
                         frame_selected = ui.button("Frame selected").clicked();
                         if ui.button("Reset camera").clicked() {
-                            s.reset_camera();
+                            if let (Sample::File, Some(file)) = (s.sample, original) {
+                                s.camera = file.camera.clone();
+                            } else {
+                                s.reset_camera();
+                            }
                         }
                     });
                     if ui.button("Reset scene and camera").clicked() {
-                        *s = s.sample.scene();
+                        *s = match (s.sample, original) {
+                            (Sample::File, Some(file)) => file.clone(),
+                            _ => s.sample.scene(),
+                        };
                         self.status.clear();
                     }
                     ui.label("Drag to orbit. Right drag to pan. Scroll to zoom. Click to select.");
@@ -800,6 +839,13 @@ mod tests {
             (896, Sample::Nested.scene(), Some("Copper")),
             (1024, Sample::Nested.scene(), Some("Teal")),
             (448, framed, Some("Copper")),
+            (
+                640,
+                open_glb::ModelFile::read(std::path::Path::new("docs/nested.glb"))
+                    .unwrap()
+                    .original,
+                Some("Copper"),
+            ),
         ] {
             let size = [width, 480];
             let target = Targets::new(&d, size);
@@ -847,7 +893,7 @@ mod tests {
             let (red, green) = (data[offset], data[offset + 1]);
             assert_eq!(red > green, name == "Copper");
             assert!(red.max(green) > 80);
-            if s.sample == Sample::Nested {
+            if matches!(s.sample, Sample::Nested | Sample::File) {
                 // Compare off-center ray hits with the actual raster. Ignore
                 // silhouette pixels where GPU edge rounding can break a tie.
                 let visible = |x, y| {

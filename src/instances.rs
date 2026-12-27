@@ -1,74 +1,244 @@
-//! Load only the bundled, static glTF examples. Each GLB supplies geometry and
-//! transforms, while the preview assigns the two colors for picking tests.
+//! Shared static GLB reader for bundled samples and small local files.
 use super::{Mat4, Object, Quat, Sample, Scene, Shape, Triangle, Vec3};
-use std::sync::Arc;
+use gltf::accessor::{DataType, Dimensions};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
-pub(super) fn load(sample: Sample, bytes: &[u8]) -> Scene {
-    let gltf = gltf::Gltf::from_slice(bytes).expect("valid bundled instance scene");
-    let blob = gltf.blob.as_deref().expect("embedded GLB buffer");
-    let mesh = gltf.meshes().next().expect("crystal");
-    let primitive = mesh.primitives().next().expect("triangle list");
-    let reader = primitive.reader(|_| Some(blob));
-    let points: Vec<_> = reader.read_positions().unwrap().map(Vec3::from).collect();
-    let indices: Vec<_> = reader.read_indices().unwrap().into_u32().collect();
-    let triangles: Arc<[Triangle]> = indices
-        .chunks_exact(3)
-        .map(|i| [i[0], i[1], i[2]].map(|j| points[j as usize]))
-        .collect();
+const TRIANGLES: usize = 32_768;
+const RANGE: &str = "Invalid mesh data or buffer range";
 
-    let mut objects = Vec::new();
-    for root in gltf.default_scene().unwrap().nodes() {
-        visit(root, Mat4::IDENTITY, "", &triangles, &mut objects);
+pub(super) fn load(sample: Sample, bytes: &[u8]) -> Result<Scene, &'static str> {
+    if bytes.len() < 12 || !bytes.starts_with(b"glTF") {
+        return Err("Expected a binary glTF (.glb) file");
     }
-    Scene {
-        objects,
+    if bytes[8..12] != (bytes.len() as u32).to_le_bytes() {
+        return Err("Incomplete GLB or incorrect file length");
+    }
+    let glb = gltf::binary::Glb::from_slice(bytes).map_err(|_| "Invalid GLB 2.0 chunks")?;
+    let bin = glb.bin.as_deref().ok_or("Missing embedded geometry")?;
+    if glb.json.len() > 1024 * 1024 {
+        return Err("GLB metadata exceeds 1 MiB");
+    }
+    let root: gltf::json::Root =
+        serde_json::from_slice(&glb.json).map_err(|_| "Invalid glTF metadata")?;
+    // gltf-json 1.4's POSITION validation looks up the accessor by index.
+    // Check references first, before calling the library's validation hooks.
+    for p in root.meshes.iter().flat_map(|m| &m.primitives) {
+        if p.attributes
+            .values()
+            .any(|i| i.value() >= root.accessors.len())
+        {
+            return Err(RANGE);
+        }
+    }
+    if root.asset.version != "2.0"
+        || !root.extensions_required.is_empty()
+        || !root.animations.is_empty()
+        || !root.skins.is_empty()
+    {
+        return Err("Use a static glTF 2.0 mesh without required extensions");
+    }
+    if root.nodes.len() > 512 {
+        return Err("Preview limit is 512 nodes");
+    }
+    let doc = gltf::Document::from_json(root).map_err(|_| "Invalid glTF structure")?;
+    let mut buffers = doc.buffers();
+    let buffer = buffers.next().ok_or(RANGE)?;
+    if buffers.next().is_some() || !matches!(buffer.source(), gltf::buffer::Source::Bin) {
+        return Err("Use one embedded buffer");
+    }
+    let bin = bin.get(..buffer.length()).ok_or(RANGE)?;
+    let scene = doc
+        .default_scene()
+        .or_else(|| doc.scenes().next())
+        .ok_or("No scene in GLB")?;
+    let mut model = Model {
+        bin,
+        seen: HashSet::new(),
+        meshes: HashMap::new(),
+        objects: Vec::new(),
+        remaining: TRIANGLES,
+        vertices: TRIANGLES * 3,
+    };
+    for node in scene.nodes() {
+        model.visit(node, Mat4::IDENTITY, "", 0)?;
+    }
+    if model.objects.is_empty() {
+        return Err("No triangle meshes in this scene");
+    }
+    Ok(Scene {
+        objects: model.objects,
         selected: 0,
         sample,
         camera: sample.camera(),
         history: Default::default(),
-    }
+    })
 }
 
-// Keep the complete ancestor matrix. A rotation under nonuniform scale
-// can introduce shear, which a decomposed world transform would lose.
-fn visit(
-    node: gltf::Node<'_>,
-    parent: Mat4,
-    path: &str,
-    triangles: &Arc<[Triangle]>,
-    objects: &mut Vec<Object>,
-) {
-    let name = node.name().unwrap_or("Node");
-    let path = if path.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{path} / {name}")
-    };
-    if let Some(mesh) = node.mesh() {
-        // Both fixtures have a single shared mesh. Only the child TRS is editable.
-        assert_eq!(mesh.index(), 0);
-        let (translation, rotation, scale) = node.transform().decomposed();
-        let (x, y, z) = Quat::from_array(rotation).to_euler(glam::EulerRot::XYZ);
-        objects.push(Object {
-            id: node.index(),
-            name: name.into(),
-            path: path.clone(),
-            parent,
-            shape: Shape::Mesh(triangles.clone()),
-            pos: translation.into(),
-            // Quaternion decomposition can produce negative zero in the inspector.
-            rot: Vec3::new(x, y, z).map(|a| if a == 0. { 0. } else { a.to_degrees() }),
-            scale: scale.into(),
-            color: if name == "Copper" {
-                Vec3::new(1., 0.53, 0.22)
-            } else {
-                Vec3::new(0.16, 0.85, 0.78)
-            },
-        });
+// Validate before the typed iterators calculate offsets, strides and counts.
+fn check(a: &gltf::Accessor<'_>, bytes: usize, budget: usize) -> Result<(), &'static str> {
+    let view = a.view().ok_or(RANGE)?;
+    let stride = view.stride().unwrap_or(a.size());
+    if a.sparse().is_some()
+        || a.normalized()
+        || a.count() == 0
+        || a.count() > budget
+        || stride < a.size()
+        || stride > 252
+        || view.offset() > bytes
+        || view.length() > bytes - view.offset()
+        || a.offset() > view.length()
+        || (a.count() - 1) * stride + a.size() > view.length() - a.offset()
+    {
+        return Err(RANGE);
     }
-    let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-    for child in node.children() {
-        visit(child, world, &path, triangles, objects);
+    Ok(())
+}
+
+struct Model<'a> {
+    bin: &'a [u8],
+    seen: HashSet<usize>,
+    meshes: HashMap<usize, Arc<[Triangle]>>,
+    objects: Vec<Object>,
+    remaining: usize,
+    vertices: usize,
+}
+
+impl Model<'_> {
+    fn geometry(&mut self, mesh: gltf::Mesh<'_>) -> Result<Arc<[Triangle]>, &'static str> {
+        if let Some(data) = self.meshes.get(&mesh.index()) {
+            return Ok(data.clone());
+        }
+        let mut triangles = Vec::new();
+        for p in mesh.primitives() {
+            if p.mode() != gltf::mesh::Mode::Triangles || p.morph_targets().next().is_some() {
+                return Err("Use static triangle lists without morph targets");
+            }
+            let positions = p.get(&gltf::Semantic::Positions).ok_or(RANGE)?;
+            if positions.data_type() != DataType::F32 || positions.dimensions() != Dimensions::Vec3
+            {
+                return Err("Expected floating-point XYZ positions");
+            }
+            check(&positions, self.bin.len(), self.vertices)?;
+            self.vertices -= positions.count();
+            let reader = p.reader(|_| Some(self.bin));
+            let points: Vec<_> = reader
+                .read_positions()
+                .ok_or(RANGE)?
+                .map(Vec3::from)
+                .collect();
+            if points.iter().any(|p| !p.is_finite()) {
+                return Err(RANGE);
+            }
+            let limit = (self.remaining - triangles.len()) * 3;
+            let indices: Vec<_> = if let Some(a) = p.indices() {
+                if !matches!(a.data_type(), DataType::U8 | DataType::U16 | DataType::U32)
+                    || a.dimensions() != Dimensions::Scalar
+                {
+                    return Err(RANGE);
+                }
+                check(&a, self.bin.len(), limit)?;
+                reader.read_indices().ok_or(RANGE)?.into_u32().collect()
+            } else {
+                (0..points.len() as u32).collect()
+            };
+            if indices.len() > limit
+                || indices.len() % 3 != 0
+                || indices.iter().any(|&i| i as usize >= points.len())
+            {
+                return Err("Invalid triangle indices or too many triangles");
+            }
+            triangles.extend(
+                indices
+                    .chunks_exact(3)
+                    .map(|i| [i[0], i[1], i[2]].map(|j| points[j as usize])),
+            );
+        }
+        if triangles.is_empty() {
+            return Err("Empty mesh");
+        }
+        Ok(self
+            .meshes
+            .entry(mesh.index())
+            .or_insert_with(|| triangles.into())
+            .clone())
+    }
+
+    // Keep the complete ancestor matrix. A rotation under nonuniform scale
+    // can introduce shear, which a decomposed world transform would lose.
+    fn visit(
+        &mut self,
+        node: gltf::Node<'_>,
+        parent: Mat4,
+        path: &str,
+        depth: usize,
+    ) -> Result<(), &'static str> {
+        if depth >= 32 || !self.seen.insert(node.index()) {
+            return Err("Repeated node or hierarchy deeper than 32 levels");
+        }
+        let name = match node.name().filter(|s| !s.trim().is_empty()) {
+            Some(s) => s.chars().take(64).collect(),
+            None => format!("Node {}", node.index()),
+        };
+        let path = if path.is_empty() {
+            name.clone()
+        } else {
+            format!("{path} / {name}")
+        };
+        let local = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let world = parent * local;
+        if !world.is_finite() || !world.determinant().is_finite() || world.determinant() == 0. {
+            return Err("Invalid or singular node transform");
+        }
+        if let Some(mesh) = node.mesh() {
+            if node.children().next().is_some() {
+                return Err("Put meshes on leaf nodes so local edits stay independent");
+            }
+            let triangles = self.geometry(mesh)?;
+            self.remaining = self
+                .remaining
+                .checked_sub(triangles.len())
+                .ok_or("Preview limit is 32,768 triangles including instances")?;
+            let (t, r, s) = node.transform().decomposed();
+            let rotation = Quat::from_array(r);
+            let pos = Vec3::from(t);
+            let scale = Vec3::from(s);
+            if !rotation.is_normalized()
+                || !pos.is_finite()
+                || !scale.is_finite()
+                || scale.min_element() < 0.05
+                || scale.max_element() > 10.
+                || pos.abs().max_element() > 20.
+                || !local.abs_diff_eq(
+                    Mat4::from_scale_rotation_translation(scale, rotation, pos),
+                    1e-4,
+                )
+            {
+                return Err("Mesh transform outside the preview’s editable range");
+            }
+            let (x, y, z) = rotation.to_euler(glam::EulerRot::XYZ);
+            self.objects.push(Object {
+                id: node.index(),
+                path: path.clone(),
+                parent,
+                shape: Shape::Mesh(triangles),
+                pos,
+                scale,
+                rot: Vec3::new(x, y, z).map(|a| if a == 0. { 0. } else { a.to_degrees() }),
+                color: if name == "Copper" {
+                    Vec3::new(1., 0.53, 0.22)
+                } else {
+                    Vec3::new(0.16, 0.85, 0.78)
+                },
+                name,
+            });
+        }
+        for child in node.children() {
+            self.visit(child, world, &path, depth + 1)?;
+        }
+        Ok(())
     }
 }
 
