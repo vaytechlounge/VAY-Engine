@@ -254,9 +254,61 @@ pub struct Workspace {
     pub entries: Vec<PathBuf>,
     pub start: bool,
     pub filter: String,
+    pub search: ProjectSearch,
 }
+#[derive(Default)]
+pub struct ProjectSearch {
+    query: String,
+    names: Vec<String>,
+    pub matches: Vec<usize>,
+    pub page: usize,
+    deadline: Option<f64>,
+}
+
+impl ProjectSearch {
+    pub fn waiting(&mut self, now: f64, changed: bool, empty: bool) -> bool {
+        if empty {
+            self.deadline = None;
+        } else if changed {
+            self.deadline = Some(now + 0.3);
+        }
+        if self.deadline.is_some_and(|end| now < end) {
+            return true;
+        }
+        self.deadline = None;
+        false
+    }
+
+    pub fn sync(&mut self, entries: &[PathBuf], filter: &str) {
+        let rebuild = self.names.len() != entries.len();
+        if !rebuild && self.query == filter {
+            return;
+        }
+        if rebuild {
+            self.names = entries
+                .iter()
+                .map(|p| {
+                    let stem = p.file_stem().unwrap_or_default();
+                    stem.to_string_lossy().to_lowercase()
+                })
+                .collect();
+        }
+        self.query = filter.to_owned();
+        let key = filter.to_lowercase();
+        self.matches.clear();
+        for (index, name) in self.names.iter().enumerate() {
+            if name.contains(&key) {
+                self.matches.push(index);
+            }
+        }
+        self.page = 0;
+    }
+}
+
 impl Workspace {
     pub fn refresh(&mut self) {
+        // A rename or reorder can preserve the entry count.
+        self.search = ProjectSearch::default();
         self.entries.clear();
         match fs::read_dir("projects") {
             Ok(iter) => {
@@ -480,7 +532,7 @@ impl DropLab {
                 }
                 ui.heading("Saved snapshots");
                 if self.workspace.entries.is_empty() {
-                    ui.weak("No projects saved yet.");
+                    ui.weak("No projects saved yet. Save this project to add it here.");
                 }
                 egui::ScrollArea::vertical()
                     .max_height(165.)
@@ -688,4 +740,24 @@ fn builder_export_checks_and_copies_sprites() {
     assert_eq!(fs::read(out.join("sprites/robot.png")).unwrap(), art::LOGO);
     assert_eq!(Project::read(&out.join("game.json")).unwrap(), game);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn search_waits_for_quiet_and_clears_immediately() {
+    let mut s = ProjectSearch::default();
+    let paths = [PathBuf::from("One.json"), PathBuf::from("Öland.json")];
+    assert!(s.waiting(0., true, false));
+    assert!(s.waiting(0.2, true, false));
+    assert!(s.waiting(0.4, false, false));
+    assert!(!s.waiting(0.51, false, false));
+    s.sync(&paths, "öL");
+    assert_eq!(s.matches, [1]);
+    s.page = 1;
+    s.sync(&paths, "öL");
+    assert_eq!(s.page, 1);
+    assert!(s.waiting(1., true, false));
+    assert!(!s.waiting(1.1, true, true));
+    s.sync(&paths, "");
+    assert_eq!(s.matches, [0, 1]);
+    assert_eq!(s.page, 0);
 }

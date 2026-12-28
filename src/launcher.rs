@@ -71,7 +71,8 @@ impl DropLab {
                         );
                     }
                     ui.add_space(14.);
-                    let w = (ui.available_width() - 10.) * 0.5;
+                    let gap = ui.spacing().item_spacing.x;
+                    let w = (ui.available_width() - gap) * 0.5;
                     for row in 0..2 {
                         ui.horizontal(|ui| {
                             for col in 0..2 {
@@ -221,42 +222,25 @@ impl DropLab {
                         });
                     }
                     ui.add_space(20.);
-                    ui.horizontal(|ui| {
-                        ui.heading("Saved projects");
-                        if ui.button("Refresh").clicked() {
-                            self.workspace.refresh();
-                            self.recovery.scan();
-                        }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.workspace.filter)
-                                .hint_text("Filter by name"),
-                        );
-                    });
+                    let changed = ui
+                        .horizontal_wrapped(|ui| {
+                            ui.heading("Saved projects");
+                            if ui.button("Refresh").clicked() {
+                                self.workspace.refresh();
+                                self.recovery.scan();
+                            }
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.workspace.filter)
+                                    .desired_width(220.)
+                                    .hint_text("Filter by name"),
+                            )
+                            .changed()
+                        })
+                        .inner;
                     ui.separator();
                     let mut open: Option<PathBuf> = self.recovery.menu(ui);
-                    let filter = self.workspace.filter.to_lowercase();
-                    let mut count = 0;
-                    for path in &self.workspace.entries {
-                        let name = path.file_stem().unwrap().to_string_lossy();
-                        if !name.to_lowercase().contains(&filter) {
-                            continue;
-                        }
-                        count += 1;
-                        if ui
-                            .selectable_label(false, egui::RichText::new(name.as_ref()).size(17.))
-                            .clicked()
-                        {
-                            open = Some(path.clone());
-                        }
-                    }
-                    if let Some(message) =
-                        launcher_empty_message(self.workspace.entries.is_empty(), count)
-                    {
-                        ui.weak(message);
-                        if !self.workspace.entries.is_empty() && ui.button("Clear search").clicked()
-                        {
-                            self.workspace.filter.clear();
-                        }
+                    if let Some(path) = self.workspace.results(ui, changed) {
+                        open = Some(path);
                     }
                     if let Some(p) = open {
                         match project::Project::read(&p) {
@@ -340,6 +324,35 @@ fn launcher_search_empty_state_is_rendered_and_clearable_in_a_small_window() {
     let mut app = DropLab::with_audio(None);
     app.workspace.entries.clear();
     app.workspace.filter.clear();
+    for (w, h) in [
+        (700., 420.),
+        (800., 600.),
+        (1280., 720.),
+        (1920., 1080.),
+        (2560., 1440.),
+    ] {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| app.launcher(ctx));
+        for label in ["Blank 2D", "Drop Lab", "Signal Run", "Copper Crossing"] {
+            assert!(text_position(&out, label).is_some(), "{label} at {w}");
+        }
+    }
+    app.workspace.entries = (0..1000)
+        .map(|i| PathBuf::from(format!("Scene {i}.json")))
+        .collect();
+    let page = render(&ctx, &mut app, vec![]);
+    assert!(text_position(&page, "Scene 0").is_some());
+    assert!(text_position(&page, "Scene 20").is_none());
+    app.workspace.search.page = 49;
+    let last = render(&ctx, &mut app, vec![]);
+    assert!(text_position(&last, "Scene 980").is_some());
+    app.workspace.entries.clear();
     let empty = render(&ctx, &mut app, vec![]);
     assert!(text_position(&empty, "No saved snapshots in projects/").is_some());
     assert!(text_position(&empty, "Clear search").is_none());
@@ -382,4 +395,62 @@ fn launcher_search_empty_state_is_rendered_and_clearable_in_a_small_window() {
     let cleared = render(&ctx, &mut app, vec![]);
     assert!(text_position(&cleared, "No projects match your search").is_none());
     assert!(text_position(&cleared, "Launcher Fixture").is_some());
+}
+
+const PAGE: usize = 20;
+
+impl project::Workspace {
+    fn results(&mut self, ui: &mut egui::Ui, changed: bool) -> Option<PathBuf> {
+        let now = ui.input(|i| i.time);
+        let search = &mut self.search;
+        if search.waiting(now, changed, self.filter.is_empty()) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(300));
+            ui.weak("Filtering projects…");
+            return None;
+        }
+        search.sync(&self.entries, &self.filter);
+        let count = search.matches.len();
+        if let Some(message) = launcher_empty_message(self.entries.is_empty(), count) {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(message);
+                if self.entries.is_empty() {
+                    ui.label("Choose Blank 2D above to start.");
+                } else if ui.button("Clear search").clicked() {
+                    self.filter.clear();
+                    ui.ctx().request_repaint();
+                }
+            });
+            return None;
+        }
+        if count > PAGE {
+            let last = (count - 1) / PAGE;
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(search.page > 0, egui::Button::new("Previous"))
+                    .clicked()
+                {
+                    search.page -= 1;
+                }
+                if ui
+                    .add_enabled(search.page < last, egui::Button::new("Next"))
+                    .clicked()
+                {
+                    search.page += 1;
+                }
+                let page = search.page + 1;
+                let pages = last + 1;
+                ui.label(format!("Page {page} of {pages} · {count} projects"));
+            });
+        }
+        for &index in search.matches.iter().skip(search.page * PAGE).take(PAGE) {
+            let path = &self.entries[index];
+            let name = path.file_stem().unwrap_or_default().to_string_lossy();
+            let text = egui::RichText::new(name.as_ref()).size(17.);
+            if ui.selectable_label(false, text).clicked() {
+                return Some(path.clone());
+            }
+        }
+        None
+    }
 }
