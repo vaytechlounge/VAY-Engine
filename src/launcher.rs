@@ -332,7 +332,10 @@ fn launcher_search_empty_state_is_rendered_and_clearable_in_a_small_window() {
         (2560., 1440.),
     ] {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
             ..Default::default()
         };
         let out = ctx.run(input, |ctx| app.launcher(ctx));
