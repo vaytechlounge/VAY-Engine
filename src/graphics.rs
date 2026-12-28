@@ -30,6 +30,7 @@ impl Camera {
 }
 
 /// The texture is uploaded once and released after its last handle is dropped.
+#[derive(Clone)]
 pub struct Sprite(pub TextureHandle);
 impl Sprite {
     pub fn png(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Result<Self, String> {
@@ -90,6 +91,7 @@ mod tests {
 
 /// Horizontal strip of square frames. Half-texel insets keep neighboring
 /// frames out of the linear sampler at high zoom.
+#[derive(Clone)]
 pub struct Strip {
     pub sprite: Sprite,
     frames: usize,

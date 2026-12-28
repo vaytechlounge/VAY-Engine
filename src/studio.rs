@@ -77,7 +77,30 @@ fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
-fn import(ctx: &egui::Context, dir: &Path, path: &Path) -> Result<String, String> {
+fn free_slots(dir: &Path) -> Result<usize, String> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(32),
+        Err(e) => return Err(e.to_string()),
+    };
+    let count = entries
+        .flatten()
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|v| v.eq_ignore_ascii_case("png"))
+        })
+        .take(32)
+        .count();
+    Ok(32 - count)
+}
+
+fn import(
+    ctx: &egui::Context,
+    dir: &Path,
+    path: &Path,
+    remaining: &mut usize,
+) -> Result<String, String> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -92,18 +115,8 @@ fn import(ctx: &egui::Context, dir: &Path, path: &Path) -> Result<String, String
     if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
         return Err(format!("{name} · Expected a file up to 4 MiB"));
     }
-    if let Ok(entries) = fs::read_dir(dir) {
-        let count = entries
-            .flatten()
-            .filter(|e| {
-                e.path()
-                    .extension()
-                    .is_some_and(|v| v.eq_ignore_ascii_case("png"))
-            })
-            .count();
-        if count >= 32 {
-            return Err("Sprite folder already contains 32 PNGs".into());
-        }
+    if *remaining == 0 {
+        return Err("Sprite folder already contains 32 PNGs".into());
     }
     let mut data = vec![];
     fs::File::open(path)
@@ -114,6 +127,7 @@ fn import(ctx: &egui::Context, dir: &Path, path: &Path) -> Result<String, String
     }
     browser::png(&data, ctx, name)?;
     write_new(dir, name, &data)?;
+    *remaining -= 1;
     Ok(format!("Imported {name}"))
 }
 #[derive(Default)]
@@ -284,15 +298,20 @@ impl DropLab {
         });
         let mut insert = None;
         ui.horizontal_wrapped(|ui| {
+            let mut any = false;
             for (name, p) in &self.studio.items {
                 if matches!(p, Prefab::Node(_)) != self.workspace.builder.is_some()
                     || matches!(p, Prefab::Actor(_)) != self.workspace.signal.is_some()
                 {
                     continue;
                 }
+                any = true;
                 if ui.button(format!("+  {name}  ·  {}", p.label())).clicked() {
                     insert = Some(p.clone());
                 }
+            }
+            if !any {
+                ui.weak("No prefabs yet. Select an object and use Save selection.");
             }
         });
         if let Some(p) = insert {
@@ -326,9 +345,14 @@ impl DropLab {
         let files = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         if !files.is_empty() {
             let mut results = vec![];
+            let dir = Path::new("sprites");
+            let mut slots = free_slots(dir);
             for f in files {
                 results.push(match f.path {
-                    Some(path) => import(ctx, Path::new("sprites"), &path).unwrap_or_else(|e| e),
+                    Some(path) => match &mut slots {
+                        Ok(left) => import(ctx, dir, &path, left).unwrap_or_else(|e| e),
+                        Err(e) => e.clone(),
+                    },
                     None => "Drop local files only".into(),
                 });
             }
@@ -336,10 +360,10 @@ impl DropLab {
             self.studio.tab = Some(0);
             self.browser.refresh(ctx, Path::new("sprites"));
             if let Some(b) = &mut self.workspace.builder {
-                b.textures.refresh(ctx, Path::new("sprites"));
+                b.textures.share_assets_from(&self.browser);
             }
             if let Some(run) = &mut self.workspace.signal {
-                run.textures.refresh(ctx, Path::new("sprites"));
+                run.textures.share_assets_from(&self.browser);
             }
         }
         let expanded = self.studio.tab.is_some();
@@ -440,12 +464,20 @@ mod tests {
         let dest = dir.join("sprites");
         let path = dir.join("tile.png");
         let ctx = egui::Context::default();
+        let mut slots = free_slots(&dest).unwrap();
+        assert_eq!(slots, 32);
         fs::write(&path, b"broken").unwrap();
-        assert!(import(&ctx, &dest, &path).is_err());
+        assert!(import(&ctx, &dest, &path, &mut slots).is_err());
         assert!(!dest.exists());
         fs::write(&path, art::LOGO).unwrap();
-        import(&ctx, &dest, &path).unwrap();
-        assert!(import(&ctx, &dest, &path).is_err());
+        import(&ctx, &dest, &path, &mut slots).unwrap();
+        assert!(import(&ctx, &dest, &path, &mut slots).is_err());
+        assert_eq!(slots, 31);
+        assert_eq!(slots, free_slots(&dest).unwrap());
+        for i in 0..31 {
+            fs::write(dest.join(format!("{i}.PNG")), b"").unwrap();
+        }
+        assert_eq!(free_slots(&dest).unwrap(), 0);
         assert_eq!(fs::read(dest.join("tile.png")).unwrap(), art::LOGO);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -491,10 +523,27 @@ mod tests {
     fn shelf_tabs_render_and_stats_are_bounded() {
         let mut app = DropLab::with_audio(None);
         let ctx = egui::Context::default();
-        for i in 0..125 {
-            app.studio.tab = Some(i % 5);
-            let out = ctx.run(Default::default(), |ctx| app.dock(ctx, Some(0.001)));
-            assert!(!out.shapes.is_empty());
+        for (w, h) in [
+            (700., 420.),
+            (800., 600.),
+            (1280., 720.),
+            (1920., 1080.),
+            (2560., 1440.),
+        ] {
+            let size = egui::vec2(w, h);
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for i in 0..25 {
+                app.studio.tab = Some(i % 5);
+                let input = egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                };
+                let out = ctx.run(input, |ctx| {
+                    app.dock(ctx, Some(0.001));
+                    assert!(ctx.available_rect().height() > 0.);
+                });
+                assert!(!out.shapes.is_empty());
+            }
         }
         assert_eq!(app.studio.frames.len(), 120);
         app.workspace.player = true;
