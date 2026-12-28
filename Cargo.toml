@@ -1,14 +1,16 @@
 [package]
 name = "vay-engine"
-version = "1.1.0"
+version = "1.2.0-alpha.1"
 edition = "2021"
 publish = false
 license = "MIT"
 repository = "https://github.com/vaytechlounge/VAY-Engine"
 
 [dependencies]
+bytemuck = "1"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts","wgpu","x11","wayland"] }
 glam = "0.30"
+gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 rapier2d = "0.22"
 hecs = "0.10"
 mlua = { version = "0.10", features = ["lua54","vendored"] }
@@ -22,3 +24,6 @@ debug = 0
 [profile.release]
 opt-level = 3
 strip = "debuginfo"
+
+[dev-dependencies]
+pollster = "0.4"

@@ -10,7 +10,7 @@ try {
     if ($SmokeTest) {
         if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Run the installer smoke test in disposable CI only.' }
         $target = Join-Path $env:RUNNER_TEMP ("vay-" + [guid]::NewGuid().ToString())
-        $installer = (Resolve-Path 'dist\VAY-Engine-1.1.0-Setup.exe').Path
+        $installer = (Resolve-Path 'dist\VAY-Engine-1.2.0-alpha.1-Setup.exe').Path
         $options = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $target + '"'
         $setup = Start-Process -FilePath $installer -ArgumentList $options -Wait -PassThru
         if ($setup.ExitCode -ne 0) { throw "Setup returned $($setup.ExitCode)" }

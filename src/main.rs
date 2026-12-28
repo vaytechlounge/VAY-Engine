@@ -37,6 +37,7 @@ mod rules;
 mod signal;
 mod studio;
 mod tiles;
+mod viewport;
 use graphics::Camera;
 const SIZE: Vec2 = Vec2::new(WIDTH, HEIGHT);
 use eframe::egui::{self, Color32 as C, Vec2 as Size};
@@ -53,6 +54,7 @@ const GOLD: C = C::from_rgb(255, 188, 83);
 const INK: C = C::from_rgb(10, 16, 30);
 
 struct DropLab {
+    preview: viewport::Preview,
     studio: studio::Studio,
     recovery: recovery::Recovery,
     workspace: project::Workspace,
@@ -88,6 +90,7 @@ impl DropLab {
         let launch = lua.load(SCRIPT).eval().unwrap();
         Self {
             workspace: Default::default(),
+            preview: Default::default(),
             studio: Default::default(),
             recovery: Default::default(),
             editor: Default::default(),
@@ -403,6 +406,9 @@ impl eframe::App for DropLab {
         self.checkpoint();
     }
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if !self.workspace.player && self.preview.show(ctx, frame) {
+            return;
+        }
         if !self.workspace.player {
             self.watch.poll(ctx, &mut self.browser.style.curve);
         }
@@ -507,6 +513,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut game = None;
     if !player && arg.as_deref() == Some("--self-test") {
         project::Project::copper().playable()?;
+        viewport::check_instances()?;
         let ctx = egui::Context::default();
         let mut app = DropLab::with_audio(None);
         let frame = ctx.run(Default::default(), |ctx| app.launcher(ctx));

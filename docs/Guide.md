@@ -2,7 +2,7 @@
 
 ## Install or run the editor
 
-On 64-bit Windows, extract the installer archive and run VAY-Engine-1.1.0-Setup.exe. It installs for the current user. The Start menu contains the editor, this guide and a shortcut to the writable workspace under `%LOCALAPPDATA%\VAY Engine\Workspace`. Use the Start menu shortcut to keep your files together. Uninstalling leaves the workspace intact.
+On 64-bit Windows, extract the installer archive and run VAY-Engine-1.2.0-alpha.1-Setup.exe. It installs for the current user. The Start menu contains the editor, this guide and a shortcut to the writable workspace under `%LOCALAPPDATA%\VAY Engine\Workspace`. Use the Start menu shortcut to keep your files together. Uninstalling leaves the workspace intact.
 
 For portable use, extract the editor to a writable folder and launch `vay-engine.exe` from that folder. For a standalone game, extract its entire archive and run `vay-player.exe`. Keep its filename, game.json and companion sprites together. Only open games and scripts you trust. The Windows builds are unsigned.
 

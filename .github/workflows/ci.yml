@@ -5,18 +5,24 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Exercise the preview on Apple Silicon (macOS 15) and Intel (macOS 26).
+        os: [ubuntu-latest, windows-latest, macos-15, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers
       - run: rustup update stable --no-self-update
       - run: rustup component add rustfmt --toolchain stable
       - run: cargo +stable fmt --check
       - run: cargo +stable test --locked
       - run: cargo +stable build --locked
+      - run: cargo +stable run --locked -- --self-test
+      - name: Compare viewport picks with rendered pixels on Mesa
+        if: runner.os == 'Linux'
+        run: cargo +stable test --locked gpu_depth_readback -- --ignored --nocapture
 
   windows-release:
     runs-on: windows-latest
@@ -42,28 +48,29 @@ jobs:
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             Copy-Item -Path $notices -Destination $dir
           }
-          Copy-Item target/release/vay-engine.exe, docs/Guide.md -Destination dist/Portable
+          Copy-Item target/release/vay-engine.exe, docs/Guide.md, docs/Preview.md, docs/viewport.png, docs/viewport-frame-selected.png -Destination dist/Portable
+          Copy-Item docs/instances.glb, docs/instances.png, docs/nested.glb, docs/nested-frame.png, docs/nested-move.png, docs/nested-undo.png -Destination dist/Portable
       - name: Save VAY-Engine-Portable
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/3d-viewport'
         uses: actions/upload-artifact@v4
         with:
-          name: VAY-Engine-Portable-Windows-1.1.0
+          name: VAY-Engine-Portable-Windows-1.2.0-alpha.1
           path: dist/Portable/
           if-no-files-found: error
           retention-days: 14
       - name: Save SignalRun
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/3d-viewport'
         uses: actions/upload-artifact@v4
         with:
-          name: SignalRun-Windows-1.1.0
+          name: SignalRun-Windows-1.2.0-alpha.1
           path: dist/SignalRun/
           if-no-files-found: error
           retention-days: 14
       - name: Save CopperCrossing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/3d-viewport'
         uses: actions/upload-artifact@v4
         with:
-          name: CopperCrossing-Windows-1.1.0
+          name: CopperCrossing-Windows-1.2.0-alpha.1
           path: dist/CopperCrossing/
           if-no-files-found: error
           retention-days: 14
@@ -76,16 +83,16 @@ jobs:
           }
           ./scripts/package.ps1 -SmokeTest
       - name: Save VAY-Engine-Installer
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/3d-viewport'
         uses: actions/upload-artifact@v4
         with:
-          name: VAY-Engine-Installer-Windows-1.1.0
-          path: dist/VAY-Engine-1.1.0-Setup.exe
+          name: VAY-Engine-Installer-Windows-1.2.0-alpha.1
+          path: dist/VAY-Engine-1.2.0-alpha.1-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release VAY Engine 1.1.0 under MIT'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/3d-viewport' && github.event.head_commit.message == 'Preview the 3D workspace in VAY Engine 1.2.0-alpha.1'
     needs: [test, windows-release]
     runs-on: ubuntu-latest
     permissions:
@@ -93,7 +100,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: packages
+          name: VAY-Engine-Portable-Windows-1.2.0-alpha.1
+          path: packages/VAY-Engine-Portable-Windows-1.2.0-alpha.1
       - name: Publish verified Windows packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,8 +114,8 @@ jobs:
             (cd "$path" && zip -qr "../../release/$name.zip" .)
           done
           cd release
-          test "$(ls *.zip | wc -l)" -eq 4
+          test "$(ls *.zip | wc -l)" -eq 1
           sha256sum *.zip > SHA256SUMS.txt
-          gh release create v1.1.0 --target "$GITHUB_SHA" --title "VAY Engine 1.1.0" \
-            --notes "First MIT release of the VAY 2D editor. Download the Windows x64 installer or portable build, or try Copper Crossing and Signal Run as standalone games. Extract the full ZIP before starting. Builds are unsigned. Only open trusted scripts and projects. See the README for the user guide, branding terms and contribution instructions." \
+          gh release create v1.2.0-alpha.1 --prerelease --latest=false --target "$GITHUB_SHA" --title "VAY Engine 1.2.0-alpha.1" \
+            --notes "Try the 3D Preview tab in the same editor. Extract the unsigned Windows x64 portable ZIP into a fresh folder. See Preview.md for test steps. The temporary 3D scene supports orbit, pan, zoom, picking and transforms. 3D saving, export and physics are unavailable. Please share GPU and scaling results in the repository issues." \
             *.zip SHA256SUMS.txt
