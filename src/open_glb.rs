@@ -123,7 +123,12 @@ impl Preview {
         if let Some(rx) = &self.files.loading {
             let result = match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {
-                    ui.spinner();
+                    // Keep the active model visible and reserve the normal button slot.
+                    ui.add_enabled_ui(false, |ui| {
+                        ui.add_sized([84., 20.], egui::Button::new("Loading…"));
+                    });
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
                     return;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => Err("Could not read GLB".into()),
@@ -146,8 +151,14 @@ impl Preview {
             }
             return;
         }
-        ui.toggle_value(&mut self.files.show_path, "Open GLB")
-            .on_hover_text("Drop a trusted .glb file here or enter a path");
+        let open = egui::Button::new("Open GLB").selected(self.files.show_path);
+        if ui
+            .add_sized([84., 20.], open)
+            .on_hover_text("Drop a trusted .glb file here or enter a path")
+            .clicked()
+        {
+            self.files.show_path = !self.files.show_path;
+        }
         let dropped = ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
         if let Some(path) = dropped {
             self.request_open(ui.ctx(), path);
@@ -178,6 +189,29 @@ mod tests {
     use super::super::Shape;
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn loading_keeps_scene_and_reports_a_disconnected_reader() {
+        let ctx = egui::Context::default();
+        let mut p = Preview::default();
+        let selected = p.scene.selected;
+        let before = p.scene.objects[selected].transform();
+        let (tx, rx) = mpsc::channel();
+        p.files.loading = Some(rx);
+        let draw = |p: &mut Preview| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| p.file_ui(ui));
+            });
+        };
+        draw(&mut p);
+        assert!(p.files.loading.is_some());
+        drop(tx);
+        draw(&mut p);
+        assert!(p.files.loading.is_none());
+        assert!(p.status.contains("Could not read GLB"));
+        assert_eq!(p.scene.selected, selected);
+        assert_eq!(p.scene.objects[selected].transform(), before);
+    }
 
     #[test]
     fn disk_glb_matches_bundled_pick_frame_and_instances() {
