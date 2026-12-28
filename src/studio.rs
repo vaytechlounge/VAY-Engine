@@ -523,10 +523,25 @@ mod tests {
     fn shelf_tabs_render_and_stats_are_bounded() {
         let mut app = DropLab::with_audio(None);
         let ctx = egui::Context::default();
-        for i in 0..125 {
-            app.studio.tab = Some(i % 5);
-            let out = ctx.run(Default::default(), |ctx| app.dock(ctx, Some(0.001)));
-            assert!(!out.shapes.is_empty());
+        for (w, h) in [
+            (700., 420.),
+            (800., 600.),
+            (1280., 720.),
+            (1920., 1080.),
+            (2560., 1440.),
+        ] {
+            let size = egui::vec2(w, h);
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for i in 0..25 {
+                app.studio.tab = Some(i % 5);
+                let input = egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                };
+                let out = ctx.run(input, |ctx| app.dock(ctx, Some(0.001)));
+                assert!(!out.shapes.is_empty());
+                assert!(ctx.available_rect().height() > 0.);
+            }
         }
         assert_eq!(app.studio.frames.len(), 120);
         app.workspace.player = true;
