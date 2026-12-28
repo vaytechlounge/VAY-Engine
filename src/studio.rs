@@ -538,9 +538,11 @@ mod tests {
                     screen_rect: Some(rect),
                     ..Default::default()
                 };
-                let out = ctx.run(input, |ctx| app.dock(ctx, Some(0.001)));
+                let out = ctx.run(input, |ctx| {
+                    app.dock(ctx, Some(0.001));
+                    assert!(ctx.available_rect().height() > 0.);
+                });
                 assert!(!out.shapes.is_empty());
-                assert!(ctx.available_rect().height() > 0.);
             }
         }
         assert_eq!(app.studio.frames.len(), 120);
