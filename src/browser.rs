@@ -132,6 +132,13 @@ impl Browser {
             }
         }
     }
+    // Share GPU handles within one editor context. Keep animation and style local.
+    pub fn share_assets_from(&mut self, source: &Self) {
+        self.items.clone_from(&source.items);
+        self.notice.clone_from(&source.notice);
+        self.selected = 0;
+    }
+
     pub fn ensure(&mut self, ctx: &egui::Context) {
         if self.items.is_empty() {
             self.refresh(ctx, Path::new("sprites"));
@@ -371,6 +378,12 @@ mod tests {
         b.refresh(&ctx, &dir);
         assert_eq!(b.items.len(), 4);
         assert!(b.notice.contains("bad.png"));
+        let mut other = Browser::default();
+        other.style.fps = 9;
+        other.share_assets_from(&b);
+        assert_eq!(other.style.fps, 9);
+        assert_eq!(other.items[3].1.sprite.0.id(), b.items[3].1.sprite.0.id());
+        assert_eq!(other.notice, b.notice);
         b.style.ball = "good.png".into();
         assert_eq!(b.strip(true).sprite.0.size(), [256, 256]);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -585,6 +598,9 @@ impl Browser {
                 self.open = true;
             }
         });
+        if terrain.is_some() && self.items.len() == 3 {
+            ui.weak("Drop a PNG here to add your first terrain texture.");
+        }
         egui::ScrollArea::horizontal()
             .id_salt("assets")
             .show(ui, |ui| {
