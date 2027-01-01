@@ -31,6 +31,7 @@ impl Builder {
         self.selected = None;
         self.camera = 8.;
         self.undo.clear();
+        self.redo.clear();
         self.drag = None;
         self.notice.clear();
         self.run = None;
@@ -159,6 +160,20 @@ mod tests {
         b.reorder(1);
         b.select_scene(0);
         assert_eq!(b.level.title, "End");
+    }
+    #[test]
+    fn scene_switch_clears_redo() {
+        let mut b = Builder::campaign(Level::copper(), vec![Level::copper()], String::new(), false);
+        let mut edited = b.level.clone();
+        edited.title = "Edited".into();
+        assert!(b.commit(edited));
+        b.undo();
+        assert!(!b.redo.is_empty());
+        b.select_scene(1);
+        assert!(b.undo.is_empty() && b.redo.is_empty());
+        let level = b.level.clone();
+        b.redo();
+        assert_eq!(b.level, level);
     }
     #[test]
     fn win_advances_stop_and_final_scene() {
