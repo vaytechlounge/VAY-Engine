@@ -115,10 +115,13 @@ impl Builder {
                 .add_enabled(!self.undo.is_empty(), egui::Button::new("Undo"))
                 .clicked()
             {
-                self.level = self.undo.pop().unwrap();
-                self.selected = None;
-                self.notice.clear();
-                self.drag = None;
+                self.undo();
+            }
+            if ui
+                .add_enabled(!self.redo.is_empty(), egui::Button::new("Redo"))
+                .clicked()
+            {
+                self.redo();
             }
         });
         if ui

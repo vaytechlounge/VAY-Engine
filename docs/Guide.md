@@ -68,7 +68,7 @@ Scripts have access to Lua math and the callback interface. They cannot directly
 - The **Parent** menu preserves world position. X and Y then edit offsets from the parent. Children inherit translation only. Deleting a parent detaches its children in place. The player stays at the root.
 - Four named layers control player interactions with objects. The player and target must each accept the other's layer. Uncheck the hazard layer on the player to walk through hazards. Blocks attached to the player do not block its own movement.
 - F1 applies a local PNG to the selected object using the first frame of a strip. F2 stores an independent object prefab without its parent or children. The F3 animation tool remains specific to Drop Lab.
-- The builder supports up to 256 objects, 16 text labels and 64 undo entries. It uses axis-aligned boxes and built-in roles. Use the builder callbacks above to customize movement and scoring.
+- The builder supports up to 256 objects, 16 text labels and 64 undo entries, with redo until the next edit or scene switch. It uses axis-aligned boxes and built-in roles. Use the builder callbacks above to customize movement and scoring.
 
 ### Copper Crossing
 

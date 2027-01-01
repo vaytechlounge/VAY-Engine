@@ -457,6 +457,7 @@ pub struct Builder {
     run: Option<Run>,
     camera: f32,
     undo: Vec<Level>,
+    redo: Vec<Level>,
     notice: String,
     drag: Option<(Level, Vec2)>,
     paused: bool,
@@ -476,6 +477,7 @@ impl Builder {
             run,
             camera: 8.,
             undo: vec![],
+            redo: vec![],
             notice: String::new(),
             drag: None,
             paused: false,
@@ -486,6 +488,23 @@ impl Builder {
             self.undo.remove(0);
         }
         self.undo.push(l);
+        self.redo.clear();
+    }
+    fn undo(&mut self) {
+        if let Some(old) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.level, old));
+            self.selected = None;
+            self.notice.clear();
+            self.drag = None;
+        }
+    }
+    fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.level, next));
+            self.selected = None;
+            self.notice.clear();
+            self.drag = None;
+        }
     }
     fn commit(&mut self, next: Level) -> bool {
         if let Err(e) = next.validate() {
@@ -527,6 +546,24 @@ mod tests {
         b.place(Node::new(Player, Vec2::ZERO)).unwrap();
         assert!(b.place(Node::new(Player, Vec2::ZERO)).is_err());
         assert!(b.level.playable().is_ok());
+    }
+    #[test]
+    fn redo_reapplies_and_new_edit_clears_it() {
+        let mut b = Builder::new(basic(), false);
+        let mut moved = b.level.clone();
+        moved.nodes[1].local = [4., 4.];
+        assert!(b.commit(moved.clone()));
+        b.undo();
+        assert_eq!(b.level, basic());
+        b.redo();
+        assert_eq!(b.level, moved);
+        b.undo();
+        let mut other = b.level.clone();
+        other.title = "Other".into();
+        assert!(b.commit(other));
+        assert!(b.redo.is_empty());
+        b.redo();
+        assert_eq!(b.level.title, "Other");
     }
     #[test]
     fn parenting_keeps_world_position() {
