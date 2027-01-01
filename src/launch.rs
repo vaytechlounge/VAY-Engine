@@ -1,7 +1,7 @@
 //! Evaluate trusted local launch scripts in the editor and save a portable
 //! curve. Drop Lab projects store sampled values only.
 use super::*;
-use mlua::{ChunkMode, HookTriggers, Lua};
+use mlua::{ChunkMode, HookTriggers, Lua, StdLib};
 use std::{
     fs,
     io::{Read, Write},
@@ -27,7 +27,7 @@ pub fn sample(curve: &[f32], x: f32) -> Option<f32> {
     Some(curve[i] + (curve[i + 1] - curve[i]) * (p - i as f32))
 }
 fn bake(text: &str) -> mlua::Result<Vec<f32>> {
-    let lua = Lua::new();
+    let lua = Lua::new_with(StdLib::MATH, Default::default())?;
     lua.set_memory_limit(2 * 1024 * 1024)?;
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(150_000),
@@ -143,6 +143,10 @@ mod tests {
             assert_eq!(sample(&curve, x), Some(x - 8.));
         }
         assert!(validate(&[0.]).is_err());
+    }
+    #[test]
+    fn launch_script_has_math_only() {
+        assert!(bake("return function(x) return #('ab'):rep(3) end").is_err());
     }
     #[test]
     fn failure_preserves_last_curve() {
