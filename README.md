@@ -18,6 +18,8 @@ Windows builds are unsigned. Extract the preview into a fresh folder. **3D edits
 
 ## Explore the 3D preview
 
+**On the preview branch** you can [play Copper Hop](docs/Preview.md#copper-hop), move the finish pad, adjust the sunlight and save a course for your next session. These changes are newer than the downloadable alpha. Run the editor from this branch to try them.
+
 ![Two overlapping cubes and a sphere on a plane, captured from the 3D render target](https://raw.githubusercontent.com/vaytechlounge/VAY-Engine/v1.2.0-alpha.1/docs/viewport.png)
 
 Choose **3D Preview** in the launcher. Click the overlapping cubes, move the front cube aside and select the one behind it. Drag to orbit, right drag to pan and scroll to zoom. Switch back to **2D** to return to your project.
@@ -120,7 +122,10 @@ These milestones describe the proposed order of work. Dates and scope may change
 | 1.3 · Editable 3D scenes | Add persistent object IDs, scene saving and transform undo. | Save a scene, reopen it, move one object and undo without affecting its neighbors. |
 | 1.4 · Desktop testing | Expand project templates, test desktop builds and evaluate Steam distribution. | Build and export a 2D game from a clean installation. Check software eligibility before committing to Steam. |
 | 1.5 · glTF import | Preserve mesh instances and parent transforms. | Load two instances of one mesh under different parents. Pick the nearer one, frame it and undo a move without changing the other. |
-| 2.0 · Playable 3D games | Add 3D physics, lighting, shadows and standalone export. | Build a small playable scene and run the exported game outside the editor. |
+| 1.6 · Replayable courses | Copper Hop now saves one goal and lighting setup. Next, support named courses. | Save two courses, restart the editor and play each independently. |
+| 1.7 · Editable obstacles | Add movable box obstacles with a matching collision preview and Undo. | Move a wall, verify the new collision, then undo and replay the original route. |
+| 1.8 · Portable 3D projects | Bundle a course and its local assets. | Move the folder to a second computer and reopen it offline. |
+| 2.0 · Standalone 3D games | Export a playable course without the editor. | Run on a clean machine with no project directory or Rust toolchain. |
 
 ### Contribute
 
@@ -130,7 +135,7 @@ Start with a [good first issue](https://github.com/vaytechlounge/VAY-Engine/issu
 
 [Abdur Rahman Ohi (@ohi07)](https://github.com/ohi07) started VAY Engine and maintains it with the help of the [project’s contributors](https://github.com/vaytechlounge/VAY-Engine/graphs/contributors).
 
-**[Rashed (@rashed4t4y)](https://github.com/rashed4t4y)** helped build the 3D preview, from [camera controls](https://github.com/vaytechlounge/VAY-Engine/pull/7) and [independent edits to shared mesh instances](https://github.com/vaytechlounge/VAY-Engine/pull/9) to [nested transforms](https://github.com/vaytechlounge/VAY-Engine/pull/10) and [opening local GLB files](https://github.com/vaytechlounge/VAY-Engine/pull/11). His tests and walkthroughs show how to verify that a failed import leaves your edits, selection and Undo history intact.
+**[Rashed (@rashed4t4y)](https://github.com/rashed4t4y)** helped build the 3D preview, from [camera controls](https://github.com/vaytechlounge/VAY-Engine/pull/7) and [independent edits to shared mesh instances](https://github.com/vaytechlounge/VAY-Engine/pull/9) to [nested transforms](https://github.com/vaytechlounge/VAY-Engine/pull/10) [opening local GLB files](https://github.com/vaytechlounge/VAY-Engine/pull/11) and [Copper Hop](https://github.com/vaytechlounge/VAY-Engine/pull/13). His tests and walkthroughs show how to verify that a failed import leaves your edits, selection and Undo history intact.
 
 Thanks to [@ansh1325](https://github.com/orgs/community/discussions/216564#discussioncomment-20796290) for the rendering advice and [@AbuSufian777](https://github.com/orgs/community/discussions/216564#discussioncomment-20798689) for the display scaling guidance.
 
