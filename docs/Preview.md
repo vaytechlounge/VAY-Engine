@@ -80,7 +80,13 @@ For the CPU renderer, keep files within 8 MiB, JSON within 1 MiB, hierarchies wi
 2. Click **Edit goal**. Move the pad left by clicking open ground in the far right corner, or set **X** to 1.55 and **Z** to −2.00 with the sliders. The ball returns to the start. Click **Play** again. The old location should no longer finish the course.
 3. Try **Restart**. Your new goal should stay put. **Edit goal → Reset goal** puts it back at X = 2.65 and Z = −1.90.
 4. Pause and adjust the sun. The floor shadows should change while the ball stays still. **Reset view** restores the starting camera. Switch away from the window during play and check that the game pauses.
-5. Choose **Back to scene**. Check that the same object is selected and you can still undo your last edit. Leaving the playground discards the course changes.
+5. Choose **Back to scene**. Check that the same object is selected and you can still undo your last edit. Leaving the playground discards unsaved course changes.
+
+### Save and replay a course
+
+On the preview branch, choose **Edit goal**, set X to 1.55 and Z to −2.00, and lower the sun. Select **Save course**. If a save exists, choose **Replace save** or **Cancel**. There is one local slot at `.vay-preview/copper-hop.json` under the working directory.
+
+Leave the playground, return, and choose **Reopen**. Check the pad, stripes and shadows, then press **Play** and land on the relocated pad. Reopen replaces current goal and sunlight edits. It leaves the view alone and starts a fresh run. The file contains no timer, ball position or external assets. A missing, malformed or unsupported save should show an error and preserve your current course.
 
 Run `cargo test --locked playground` for the movement, goal, lighting and timing checks. Physics advances at 120 fixed steps per simulated second. The course uses simple projected floor shadows and a contact marker beneath the ball. It has no external assets or network service.
 

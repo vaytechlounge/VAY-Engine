@@ -2,6 +2,19 @@
 //! are axis-aligned boxes in world space. The editor scene stays untouched.
 use super::{egui, Mat4, Object, OrbitCamera, Scene, Shape, Vec3};
 
+use std::{io::Read, path::Path};
+
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    version: u8,
+    x: f32,
+    z: f32,
+    azimuth: f32,
+    height: f32,
+    ambient: f32,
+}
+
 const DT: f64 = 1.0 / 120.0;
 const RADIUS: f32 = 0.36;
 const SPAWN: Vec3 = Vec3::new(-2.65, 0.37, 1.95);
@@ -129,6 +142,8 @@ pub(super) struct Playground {
     azimuth: f32,
     height: f32,
     pub(super) ambient: f32,
+    notice: String,
+    confirm_save: bool,
 }
 
 fn camera() -> OrbitCamera {
@@ -234,12 +249,94 @@ impl Default for Playground {
             azimuth: -42.,
             height: 48.,
             ambient: 0.38,
+            notice: String::new(),
+            confirm_save: false,
         };
         game.update_shade();
         game
     }
 }
 impl Playground {
+    fn course(&self) -> Course {
+        Course {
+            version: 1,
+            x: self.pad().x,
+            z: self.pad().z,
+            azimuth: self.azimuth,
+            height: self.height,
+            ambient: self.ambient,
+        }
+    }
+
+    fn reopen(&mut self, path: &Path) -> Result<(), String> {
+        let mut bytes = Vec::new();
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        file.take(4097)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() > 4096 {
+            return Err("Course exceeds 4 KiB".into());
+        }
+        let c: Course = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        if c.version != 1
+            || !X_RANGE.contains(&c.x)
+            || !Z_RANGE.contains(&c.z)
+            || !(-180.0..=180.0).contains(&c.azimuth)
+            || !(5.0..=90.0).contains(&c.height)
+            || !(0.1..=1.0).contains(&c.ambient)
+        {
+            return Err("Unsupported course version or settings".into());
+        }
+        self.reset_run(Mode::Edit);
+        self.move_pad(c.x, c.z);
+        self.azimuth = c.azimuth;
+        self.height = c.height;
+        self.ambient = c.ambient;
+        self.update_shade();
+        Ok(())
+    }
+
+    fn course_controls(&mut self, ui: &mut egui::Ui) {
+        let path = Path::new(".vay-preview/copper-hop.json");
+        ui.horizontal_wrapped(|ui| {
+            let label = if self.confirm_save {
+                "Replace save"
+            } else {
+                "Save course"
+            };
+            if ui.button(label).clicked() {
+                if !self.confirm_save && path.exists() {
+                    self.confirm_save = true;
+                    self.notice = "Replace your saved goal and sunlight?".into();
+                    return;
+                }
+                self.confirm_save = false;
+                self.notice = match super::preview_edits::save_json(path, &self.course()) {
+                    Ok(()) => "Saved goal and sunlight.".into(),
+                    Err(e) => format!("Save failed: {e}"),
+                };
+            }
+            if self.confirm_save {
+                if ui.button("Cancel").clicked() {
+                    self.confirm_save = false;
+                    self.notice.clear();
+                }
+            } else if ui
+                .button("Reopen")
+                .on_hover_text("Restore saved goal and sunlight, replacing current edits")
+                .clicked()
+            {
+                self.notice = match self.reopen(path) {
+                    Ok(()) => "Restored goal and sunlight.".into(),
+                    Err(e) => format!("Open failed: {e}"),
+                };
+            }
+        });
+        if !self.notice.is_empty() {
+            ui.small(&self.notice);
+        }
+    }
+
     fn update_shade(&mut self) {
         let shape = floor_shadows(self.sun());
         self.scene.objects[3].shape = shape;
@@ -383,12 +480,15 @@ impl Playground {
                         }
                         ui.horizontal(|ui| {
                             if ui.button("Play").clicked() {
+                                self.confirm_save = false;
+                                self.notice.clear();
                                 self.reset_run(Mode::Playing);
                             }
                             if ui.button("Reset goal").clicked() {
                                 self.move_pad(GOAL.x, GOAL.z);
                             }
                         });
+                        self.course_controls(ui);
                     } else {
                         ui.label("Jump the lavender walls and land on the striped mint pad.");
                         ui.horizontal_wrapped(|ui| {
@@ -558,6 +658,43 @@ mod tests {
         p.advance(0.1, Vec3::X, true);
         assert_eq!(p.ticks, ticks);
     }
+    #[test]
+    fn saved_course_restores_playable_goal_and_rejects_bad_files() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("hop-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("course.json");
+        let mut p = Playground::default();
+        p.move_pad(1.55, -2.);
+        p.azimuth = 67.;
+        p.height = 22.;
+        p.ambient = 0.6;
+        let saved = p.course();
+        super::super::preview_edits::save_json(&path, &saved).unwrap();
+        let mut restored = Playground::default();
+        restored.reopen(&path).unwrap();
+        assert_eq!(saved, restored.course());
+        route(&mut restored, 110);
+        assert_eq!(restored.mode, Mode::Finished);
+        let ticks = restored.ticks;
+        for corrupt in [b"{".to_vec(), vec![0; 4097]] {
+            fs::write(&path, corrupt).unwrap();
+            assert!(restored.reopen(&path).is_err());
+        }
+        let mut invalid = p.course();
+        invalid.height = 0.;
+        super::super::preview_edits::save_json(&path, &invalid).unwrap();
+        assert!(restored.reopen(&path).is_err());
+        invalid.height = 30.;
+        invalid.version = 2;
+        super::super::preview_edits::save_json(&path, &invalid).unwrap();
+        assert!(restored.reopen(&path).is_err());
+        assert_eq!(saved, restored.course());
+        assert_eq!(restored.ticks, ticks);
+        assert_eq!(restored.mode, Mode::Finished);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn moved_pad_changes_the_win_location_and_survives_restarts() {
         let mut p = Playground::default();

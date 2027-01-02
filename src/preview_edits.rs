@@ -121,6 +121,20 @@ struct Snapshot {
     objects: Vec<Transform>,
 }
 
+pub(super) fn save_json(path: &Path, snapshot: &impl Serialize) -> io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(snapshot)?;
+    fs::create_dir_all(path.parent().unwrap())?;
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut f = fs::File::create_new(&tmp)?;
+    let written = f.write_all(&bytes).and_then(|_| f.sync_all());
+    drop(f);
+    let result = written.and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
 impl Scene {
     fn restore(&mut self, change: Transform) -> Transform {
         let object = self
@@ -154,17 +168,7 @@ impl Scene {
             selected: self.objects[self.selected].id,
             objects: self.objects.iter().map(Object::transform).collect(),
         };
-        let bytes = serde_json::to_vec_pretty(&snapshot)?;
-        fs::create_dir_all(path.parent().unwrap())?;
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut f = fs::File::create_new(&tmp)?;
-        let written = f.write_all(&bytes).and_then(|_| f.sync_all());
-        drop(f);
-        let result = written.and_then(|_| fs::rename(&tmp, path));
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        result
+        save_json(path, &snapshot)
     }
 
     pub(super) fn reopen(&mut self, path: &Path) -> io::Result<()> {
